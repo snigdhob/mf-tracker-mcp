@@ -353,7 +353,7 @@ test("UI /api/preview filters ETFs by AMFI category while keeping ETF FoFs", asy
     const parsed = JSON.parse(res.body);
     assert.equal(parsed.count, 1);
     assert.equal(parsed.holdings[0].scheme_code, "149780");
-    assert.ok(parsed.warnings.some((w) => /additional ETF/i.test(w)));
+    assert.ok(parsed.warnings.some((w) => /Ignored 2 .*ETF/i.test(w)));
 
     await request(port, "POST", "/api/shutdown", {
       Origin: `http://127.0.0.1:${port}`,
