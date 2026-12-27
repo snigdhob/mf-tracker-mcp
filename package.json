@@ -1,0 +1,25 @@
+{
+  "name": "mf-tracker-mcp",
+  "version": "1.1.0",
+  "description": "Zero-dependency local MCP server for tracking Indian mutual fund portfolios using public AMFI and mfapi.in NAV feeds, with optional CAS PDF import.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "mf-tracker-mcp": "./server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node server.mjs --check",
+    "ui": "node scripts/ui.mjs",
+    "import-cas": "python3 scripts/import_cas.py",
+    "lint:js": "node --check server.mjs && node --check scripts/ui.mjs",
+    "lint:py": "python3 -m py_compile scripts/import_cas.py",
+    "lint": "npm run lint:js && npm run lint:py",
+    "test:js": "node --test \"tests/*.test.mjs\"",
+    "test:py": "python3 -m unittest discover -s tests -v",
+    "test": "npm run test:js && npm run test:py"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

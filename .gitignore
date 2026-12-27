@@ -1,0 +1,14 @@
+# Personal portfolio data — NEVER commit
+holdings.csv
+*.bak
+*.pdf
+data/
+
+# Runtime / OS artifacts
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+.DS_Store
