@@ -2,7 +2,7 @@
 /**
  * Optional local drag-and-drop CAS PDF uploader for mf-tracker-mcp.
  *
- * Kept separate from server.mjs so the MCP server contains zero HTTP server,
+ * Kept separate from server.mts so the MCP server contains zero HTTP server,
  * file-upload, or subprocess code.
  *
  * Security & privacy properties:
@@ -16,7 +16,7 @@
  *
  * Usage:
  *   npm run ui
- *   node scripts/ui.mjs
+ *   node scripts/ui.mts
  */
 
 import { spawn } from "node:child_process";
@@ -33,7 +33,8 @@ import {
   resolveSchemeIdentifier,
   round,
   writeHoldings,
-} from "../server.mjs";
+  type HoldingRow,
+} from "../server.mts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,8 +62,8 @@ const ROUTES = {
   PREVIEW: "/api/preview",
   SAVE: "/api/save",
   SHUTDOWN: "/api/shutdown",
-};
-const SECURITY_HEADERS = {
+} as const;
+const SECURITY_HEADERS: Record<string, string> = {
   "Content-Security-Policy":
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'",
   "X-Content-Type-Options": "nosniff",
@@ -70,13 +71,13 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store",
 };
-const BROWSER_OPENERS = {
+const BROWSER_OPENERS: Record<string, string[]> = {
   darwin: ["open"],
   win32: ["rundll32", "url.dll,FileProtocolHandler"],
   default: ["xdg-open"],
 };
 const SESSION_TOKEN = crypto.randomBytes(24).toString("hex");
-const activeTempFiles = new Set();
+const activeTempFiles = new Set<string>();
 
 function cleanupTempFile(filePath) {
   if (!filePath) return;
@@ -569,7 +570,7 @@ function startUiServer() {
         if (!body || !Array.isArray(body.holdings) || body.holdings.length === 0) {
           return sendJson(400, { ok: false, error: "No holdings to save." });
         }
-        const rows = [];
+        const rows: HoldingRow[] = [];
         for (const h of body.holdings) {
           const scheme = String(h?.scheme_code || h?.isin || h?.scheme || h?.label || "").trim();
           const units = Number(h?.units);

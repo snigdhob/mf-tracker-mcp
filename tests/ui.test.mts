@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const UI_PATH = path.join(ROOT, "scripts", "ui.mjs");
+const UI_PATH = path.join(ROOT, "scripts", "ui.mts");
 
 function startUi(envOverrides = {}) {
   return new Promise((resolve, reject) => {

@@ -5,21 +5,21 @@
   "type": "module",
   "license": "MIT",
   "bin": {
-    "mf-tracker-mcp": "./server.mjs"
+    "mf-tracker-mcp": "./server.mts"
   },
   "scripts": {
-    "start": "node server.mjs",
-    "check": "node server.mjs --check",
-    "ui": "node scripts/ui.mjs",
+    "start": "node server.mts",
+    "check": "node server.mts --check",
+    "ui": "node scripts/ui.mts",
     "import-cas": "python3 scripts/import_cas.py",
-    "lint:js": "node --check server.mjs && node --check scripts/ui.mjs",
+    "lint:ts": "node --check server.mts && node --check scripts/ui.mts",
     "lint:py": "python3 -m py_compile scripts/import_cas.py",
-    "lint": "npm run lint:js && npm run lint:py",
-    "test:js": "node --test \"tests/*.test.mjs\"",
+    "lint": "npm run lint:ts && npm run lint:py",
+    "test:ts": "node --test \"tests/*.test.mts\"",
     "test:py": "python3 -m unittest discover -s tests -v",
-    "test": "npm run test:js && npm run test:py"
+    "test": "npm run test:ts && npm run test:py"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.18.0"
   }
 }

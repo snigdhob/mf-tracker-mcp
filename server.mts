@@ -8,17 +8,78 @@
  *   - mfapi.in (https://api.mfapi.in/mf/{scheme_code})
  *
  * Modes:
- *   node server.mjs          # MCP stdio server (default)
- *   node server.mjs --check  # Validate & resolve holdings.csv in the terminal
+ *   node server.mts          # MCP stdio server (default)
+ *   node server.mts --check  # Validate & resolve holdings.csv in the terminal
  *
  * The optional local drag-and-drop CAS PDF uploader lives separately in
- * scripts/ui.mjs (`npm run ui`) so this file stays strictly MCP-only.
+ * scripts/ui.mts (`npm run ui`) so this file stays strictly MCP-only.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+
+export interface HoldingRow {
+  scheme: string;
+  scheme_code: string | null;
+  units: number;
+  invested: number;
+  label: string;
+}
+
+export interface AmfiScheme {
+  scheme_code: string;
+  isin_growth: string | null;
+  isin_reinvest: string | null;
+  scheme_name: string;
+  plan: string | null;
+  option: string | null;
+  nav: number | null;
+  nav_date: string;
+  amc: string | null;
+  category: string | null;
+}
+
+export interface AmfiIndex {
+  version?: number;
+  fetched_at: number;
+  schemes: AmfiScheme[];
+  stale?: boolean;
+  error?: string;
+}
+
+export interface ResolveResult {
+  status: "resolved" | "not_found" | "ambiguous" | "error";
+  scheme_code?: string;
+  scheme_name?: string;
+  isin?: string | null;
+  nav?: number | null;
+  nav_date?: string;
+  matched_by?: string;
+  query?: string;
+  error?: string;
+  candidates?: Array<{
+    scheme_code: string;
+    scheme_name: string;
+    isin: string | null;
+    nav: number | null;
+    nav_date: string;
+  }>;
+}
+
+export interface BreakdownEntry {
+  value: number | null;
+  pct: number | null;
+  count: number;
+}
+
+export interface PortfolioBreakdownRow {
+  current_value?: number | null;
+  plan?: string;
+  asset_class?: string;
+  fund_house?: string | null;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,13 +94,13 @@ const CSV_HEADER_LINE = "scheme,units,invested,label\n";
 const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
-const CLI_FLAGS = { CHECK: "--check", UI: "--ui" };
+const CLI_FLAGS = { CHECK: "--check", UI: "--ui" } as const;
 const JSONRPC_ERROR = {
   PARSE: -32700,
   METHOD_NOT_FOUND: -32601,
   INTERNAL: -32603,
-};
-const PLAN = { DIRECT: "Direct", REGULAR: "Regular", UNKNOWN: "Unknown" };
+} as const;
+const PLAN = { DIRECT: "Direct", REGULAR: "Regular", UNKNOWN: "Unknown" } as const;
 const ASSET_CLASS = {
   ARBITRAGE: "Hybrid / Arbitrage",
   EQUITY: "Equity",
@@ -177,7 +238,7 @@ function toIsoDate(d) {
   return d ? d.toISOString().slice(0, 10) : null;
 }
 
-export function round(n, digits = 2) {
+export function round(n: number | null | undefined, digits = 2): number | null {
   if (n === null || n === undefined || !Number.isFinite(n)) return null;
   const f = 10 ** digits;
   return Math.round(n * f) / f;
@@ -255,7 +316,7 @@ function detectHoldingsHeader() {
   return DEFAULT_ID_COLUMN;
 }
 
-export function readHoldings() {
+export function readHoldings(): HoldingRow[] {
   ensureHoldingsFile();
   const raw = fs.readFileSync(HOLDINGS_FILE, "utf8");
   const lines = raw.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith("#"));
@@ -314,7 +375,7 @@ export function readHoldings() {
   return rows;
 }
 
-export function writeHoldings(rows, idColumn = null) {
+export function writeHoldings(rows: HoldingRow[], idColumn: string | null = null): void {
   const colName = idColumn || detectHoldingsHeader();
   fs.mkdirSync(path.dirname(HOLDINGS_FILE), { recursive: true });
   const out = [`${colName},units,invested,label`];
@@ -337,7 +398,7 @@ export function writeHoldings(rows, idColumn = null) {
 // AMFI NAVAll.txt Cache & Smart Scheme Resolver
 // ---------------------------------------------------------------------------
 
-export function parseAmfiText(text) {
+export function parseAmfiText(text: string): AmfiScheme[] {
   const schemes = [];
   let currentCategory = "";
   let currentAmc = "";
@@ -389,7 +450,7 @@ export function parseAmfiText(text) {
   return schemes;
 }
 
-export async function getAmfiIndex(force = false) {
+export async function getAmfiIndex(force = false): Promise<AmfiIndex> {
   if (!force && fs.existsSync(AMFI_CACHE_FILE)) {
     try {
       const cached = JSON.parse(fs.readFileSync(AMFI_CACHE_FILE, "utf8"));
@@ -510,7 +571,10 @@ function searchAmfiSchemes(amfi, rawQuery, limit = 15) {
 /**
  * Resolves a numeric AMFI scheme_code, ISIN, or plain fund name against AMFI NAVAll.txt.
  */
-export async function resolveSchemeIdentifier(identifier, amfiOverride = null) {
+export async function resolveSchemeIdentifier(
+  identifier: string | null | undefined,
+  amfiOverride: AmfiIndex | null = null
+): Promise<ResolveResult> {
   const id = String(identifier ?? "").trim();
   if (!id) return { status: "error", query: id, error: "Empty scheme identifier" };
 
@@ -730,7 +794,11 @@ function detectAssetClass(category, schemeName) {
   return ASSET_CLASS.OTHER;
 }
 
-export function buildBreakdown(rows, totalCurrent) {
+export function buildBreakdown(rows: PortfolioBreakdownRow[], totalCurrent: number): {
+  by_plan: Record<string, BreakdownEntry>;
+  by_asset_class: Record<string, BreakdownEntry>;
+  by_amc: Record<string, BreakdownEntry>;
+} {
   const byPlan = {};
   const byAsset = {};
   const byAmc = {};
@@ -817,6 +885,54 @@ async function toolGetNav({ scheme_code, scheme, refresh = false }) {
   };
 }
 
+function parseNavSeries(mfApiData) {
+  return mfApiData.data
+    .map((pt) => {
+      const d = parseDate(pt.date);
+      return {
+        date: d,
+        iso: toIsoDate(d) || pt.date,
+        nav: Number.parseFloat(pt.nav),
+      };
+    })
+    .filter((pt) => pt.date && Number.isFinite(pt.nav))
+    .sort((a, b) => b.date.getTime() - a.date.getTime());
+}
+
+function shiftDateMonths(baseDate, months) {
+  const d = new Date(baseDate.getTime());
+  d.setUTCMonth(d.getUTCMonth() - months);
+  return d;
+}
+
+function computeTrailingReturns(series) {
+  if (series.length === 0) return null;
+  const latest = series[0];
+  const calcReturn = (targetDate) => {
+    const match = series.find((pt) => pt.date.getTime() <= targetDate.getTime());
+    if (!match || !match.nav) return null;
+    const absPct = ((latest.nav - match.nav) / match.nav) * 100;
+    const years = daysBetween(match.date, latest.date) / 365.25;
+    const cagrPct = years >= 1 ? (Math.pow(latest.nav / match.nav, 1 / years) - 1) * 100 : null;
+    return {
+      from_date: match.iso,
+      from_nav: round(match.nav, 4),
+      abs_return_pct: round(absPct, 2),
+      cagr_pct: round(cagrPct, 2),
+    };
+  };
+
+  return {
+    "1m": calcReturn(shiftDateMonths(latest.date, 1)),
+    "3m": calcReturn(shiftDateMonths(latest.date, 3)),
+    "6m": calcReturn(shiftDateMonths(latest.date, 6)),
+    "1y": calcReturn(shiftDateMonths(latest.date, 12)),
+    "3y": calcReturn(shiftDateMonths(latest.date, 36)),
+    "5y": calcReturn(shiftDateMonths(latest.date, 60)),
+    since_inception: calcReturn(series[series.length - 1].date),
+  };
+}
+
 async function toolGetPortfolio({ sort_by = "current_value", refresh = false } = {}) {
   const holdings = readHoldings();
   if (holdings.length === 0) {
@@ -860,11 +976,12 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
 
   const fetched = await mapWithConcurrency(resolvedRows, MFAPI_CONCURRENCY, async ({ h, scheme_code, resolveError }) => {
     if (!scheme_code) {
-      return { h, info: null, source: null, error: resolveError?.error || "Unresolved scheme", resolveError };
+      return { h, info: null, trailing: null, source: null, error: resolveError?.error || "Unresolved scheme", resolveError };
     }
     try {
       const data = await getMfApiData(scheme_code, Boolean(refresh));
-      return { h, scheme_code, info: getLatestAndPrevNav(data), source: "mfapi", error: null };
+      const trailing = computeTrailingReturns(parseNavSeries(data));
+      return { h, scheme_code, info: getLatestAndPrevNav(data), trailing, source: "mfapi", error: null };
     } catch (err) {
       try {
         const amfi = amfiForResolve || (await getAmfiIndex(false));
@@ -883,6 +1000,7 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
               prev_nav: null,
               prev_nav_date: null,
             },
+            trailing: null,
             source: "amfi_fallback",
             error: null,
             fallbackReason: err.message,
@@ -891,7 +1009,7 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
       } catch {
         // ignore fallback failure
       }
-      return { h, scheme_code, info: null, source: null, error: err.message };
+      return { h, scheme_code, info: null, trailing: null, source: null, error: err.message };
     }
   });
 
@@ -909,7 +1027,7 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
   let hasMissing = false;
   const rows = [];
 
-  for (const { h, scheme_code, info, source, error, fallbackReason, resolveError } of fetched) {
+  for (const { h, scheme_code, info, trailing, source, error, fallbackReason, resolveError } of fetched) {
     totalInvestedAll += h.invested;
     if (error || !info || info.nav === null) {
       hasMissing = true;
@@ -977,6 +1095,9 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
       day_change_pct: round(dayChangePct),
       pnl: round(pnl),
       pnl_pct: round(pnlPct),
+      cagr_1y: trailing?.["1y"]?.cagr_pct ?? null,
+      cagr_3y: trailing?.["3y"]?.cagr_pct ?? null,
+      cagr_5y: trailing?.["5y"]?.cagr_pct ?? null,
       weight_pct: null,
     });
   }
@@ -1031,54 +1152,19 @@ async function toolGetNavHistory({ scheme_code, scheme, period = "1y", refresh =
   const code = resolved.scheme_code;
 
   const data = await getMfApiData(code, Boolean(refresh));
-  const series = data.data
-    .map((pt) => ({
-      date: parseDate(pt.date),
-      iso: toIsoDate(parseDate(pt.date)) || pt.date,
-      nav: Number.parseFloat(pt.nav),
-    }))
-    .filter((pt) => pt.date && Number.isFinite(pt.nav))
-    .sort((a, b) => b.date.getTime() - a.date.getTime());
+  const series = parseNavSeries(data);
 
   if (series.length === 0) throw new Error(`No valid NAV history for ${code}`);
 
   const latest = series[0];
-  const calcReturn = (targetDate) => {
-    const match = series.find((pt) => pt.date.getTime() <= targetDate.getTime());
-    if (!match || !match.nav) return null;
-    const absPct = ((latest.nav - match.nav) / match.nav) * 100;
-    const years = daysBetween(match.date, latest.date) / 365.25;
-    const cagrPct = years >= 1 ? (Math.pow(latest.nav / match.nav, 1 / years) - 1) * 100 : null;
-    return {
-      from_date: match.iso,
-      from_nav: round(match.nav, 4),
-      abs_return_pct: round(absPct, 2),
-      cagr_pct: round(cagrPct, 2),
-    };
-  };
-
-  const shiftMonths = (m) => {
-    const d = new Date(latest.date.getTime());
-    d.setUTCMonth(d.getUTCMonth() - m);
-    return d;
-  };
-
-  const trailing_returns = {
-    "1m": calcReturn(shiftMonths(1)),
-    "3m": calcReturn(shiftMonths(3)),
-    "6m": calcReturn(shiftMonths(6)),
-    "1y": calcReturn(shiftMonths(12)),
-    "3y": calcReturn(shiftMonths(36)),
-    "5y": calcReturn(shiftMonths(60)),
-    since_inception: calcReturn(series[series.length - 1].date),
-  };
+  const trailing_returns = computeTrailingReturns(series);
 
   const periodMonths = { "1m": 1, "3m": 3, "6m": 6, "1y": 12, "3y": 36, "5y": 60 };
   const pKey = String(period || "1y").toLowerCase();
   const filtered =
     pKey === "all"
       ? series
-      : series.filter((pt) => pt.date.getTime() >= shiftMonths(periodMonths[pKey] || 12).getTime());
+      : series.filter((pt) => pt.date.getTime() >= shiftDateMonths(latest.date, periodMonths[pKey] || 12).getTime());
 
   const asc = [...filtered].reverse();
   const maxPoints = 30;
@@ -1408,7 +1494,7 @@ function startMcpServer() {
   });
 }
 
-// Entrypoint (only when executed directly, not when imported by scripts/ui.mjs)
+// Entrypoint (only when executed directly, not when imported by scripts/ui.mts)
 function isDirectExecution() {
   if (!process.argv[1]) return false;
   try {
@@ -1426,7 +1512,7 @@ if (isDirectExecution()) {
       process.exit(1);
     });
   } else if (cliArgs.includes(CLI_FLAGS.UI)) {
-    console.error("The local UI now lives in scripts/ui.mjs. Run `npm run ui` or `node scripts/ui.mjs`.");
+    console.error("The local UI now lives in scripts/ui.mts. Run `npm run ui` or `node scripts/ui.mts`.");
     process.exit(1);
   } else {
     startMcpServer();

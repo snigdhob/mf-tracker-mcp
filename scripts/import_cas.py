@@ -426,7 +426,7 @@ def main() -> int:
     parser.add_argument(
         "--json",
         action="store_true",
-        help="Emit JSON result to stdout (used by server.mjs / local web UI)",
+        help="Emit JSON result to stdout (used by scripts/ui.mts / local web UI)",
     )
     parser.add_argument(
         "--password-stdin",

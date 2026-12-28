@@ -12,11 +12,11 @@ import {
   resolveSchemeIdentifier,
   round,
   writeHoldings,
-} from "../server.mjs";
+} from "../server.mts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const SERVER_PATH = path.join(ROOT, "server.mjs");
+const SERVER_PATH = path.join(ROOT, "server.mts");
 
 function runMcpSession(lines, envOverrides = {}) {
   return new Promise((resolve, reject) => {
@@ -138,7 +138,7 @@ test("resolveSchemeIdentifier resolves code, ISIN, and plain name without touchi
   assert.equal(afterStat, beforeStat, "resolveSchemeIdentifier with amfiOverride must not write resolved_cache.json");
 });
 
-test("legacy --ui flag exits non-zero and points to scripts/ui.mjs", async () => {
+test("legacy --ui flag exits non-zero and points to scripts/ui.mts", async () => {
   const result = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [SERVER_PATH, "--ui"], {
       stdio: ["ignore", "pipe", "pipe"],
@@ -149,7 +149,7 @@ test("legacy --ui flag exits non-zero and points to scripts/ui.mjs", async () =>
     child.on("close", (code) => resolve({ code, stderr }));
   });
   assert.equal(result.code, 1);
-  assert.match(result.stderr, /scripts\/ui\.mjs/);
+  assert.match(result.stderr, /scripts\/ui\.mts/);
 });
 
 test("MCP stdio handles initialize, ping, tools/list, errors, and malformed JSON", async () => {
@@ -379,7 +379,11 @@ test("MCP get_portfolio and get_nav_history compute P&L, breakdown, and CAGR off
     assert.equal(portfolio.summary.by_asset_class.Equity.value, 1000);
     assert.equal(portfolio.summary.by_asset_class.Debt.value, 500);
     assert.equal(portfolio.holdings[0].weight_pct, 66.67);
+    assert.ok(portfolio.holdings[0].cagr_1y > 90);
+    assert.equal(portfolio.holdings[0].cagr_3y, null);
+    assert.equal(portfolio.holdings[0].cagr_5y, null);
     assert.equal(portfolio.holdings[1].weight_pct, 33.33);
+    assert.equal(portfolio.holdings[1].cagr_1y, null);
     assert.ok(portfolio.warnings.some((w) => /lags latest|days old/i.test(w)));
 
     const history = JSON.parse(messages[1].result.content[0].text);
@@ -392,10 +396,10 @@ test("MCP get_portfolio and get_nav_history compute P&L, breakdown, and CAGR off
   }
 });
 
-test("server.mjs remains strictly free of HTTP server, upload, and subprocess code", () => {
+test("server.mts remains strictly free of HTTP server, upload, and subprocess code", () => {
   const source = fs.readFileSync(SERVER_PATH, "utf8");
   for (const forbidden of ["node:http", "node:os", "node:child_process", "import_cas.py", "UI_HTML", "startUiServer"]) {
-    assert.equal(source.includes(forbidden), false, `server.mjs should not contain ${forbidden}`);
+    assert.equal(source.includes(forbidden), false, `server.mts should not contain ${forbidden}`);
   }
   assert.equal(typeof writeHoldings, "function");
 });

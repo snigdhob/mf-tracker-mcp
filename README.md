@@ -9,7 +9,7 @@ A lightweight, **zero-dependency** local [Model Context Protocol (MCP)](https://
 ---
 
 ## Requirements
-* **Node.js 22+** (uses built-in `fetch`; zero `npm install` needed).
+* **Node.js 22.18+** (uses built-in `fetch` and native `.mts` TypeScript type-stripping; zero `npm install` needed).
 * *(Optional, only for CAS PDF parsing)* **Python 3.10+** with [`casparser`](https://pypi.org/project/casparser/) **>= 1.0** inside a `.venv`:
 
   > **Why Python 3.10+?** On macOS, the built-in `/usr/bin/python3` is **3.9.6** (and `pip` is not on `PATH`). Running `pip install casparser` fails with `command not found`, and `python3 -m pip install casparser` on Python 3.9 installs an **older `casparser 0.7.4`**, which fails on newer CAS PDFs with `CASParseError: Unable to parse investor data`.
@@ -47,7 +47,7 @@ Requires Python 3.10+ with `casparser` (see **Requirements** above; `.venv` is a
 npm run ui
 ```
 Opens `http://127.0.0.1:4321` automatically in your browser (pass `npm run ui -- --no-open` to skip auto-open). Drop your **MFCentral / CAMS / KFintech** or **NSDL / CDSL combined eCAS PDF**, enter the password, preview the parsed holdings, and click **Save to holdings.csv**.
-* Lives separately in `scripts/ui.mjs` so `server.mjs` contains zero HTTP server, file-upload, or subprocess code.
+* Lives separately in `scripts/ui.mts` so `server.mts` contains zero HTTP server, file-upload, or subprocess code.
 * Strictly bound to `127.0.0.1` (localhost only) with `Host`, `Origin`, and per-run CSRF token checks, and shuts down automatically after saving by default.
 * **Mutual funds only:** automatically excludes stocks, bonds, NPS, and ETFs (while preserving Gold/Silver/Nasdaq **ETF Fund of Funds**).
 * Strips PAN, email, phone, DP ID, client ID, UCC, owner names, and folio numbers.
@@ -103,7 +103,7 @@ Add the following entry to your MCP config (replace `/absolute/path/to/mf-tracke
   "mcpServers": {
     "mf-tracker": {
       "command": "node",
-      "args": ["/absolute/path/to/mf-tracker-mcp/server.mjs"]
+      "args": ["/absolute/path/to/mf-tracker-mcp/server.mts"]
     }
   }
 }
@@ -111,7 +111,7 @@ Add the following entry to your MCP config (replace `/absolute/path/to/mf-tracke
 
 *(If you use `nvm` and your GUI app cannot find `node`, replace `"node"` with the output of `which node`.)*
 
-Optionally set `MF_HOLDINGS_FILE` in `env` to point at a CSV stored outside the repo (honored by `server.mjs`, `scripts/ui.mjs`, and `scripts/import_cas.py`). For `npm run ui`, you can also set `PYTHON_BIN` to override the auto-detected `.venv` Python interpreter.
+Optionally set `MF_HOLDINGS_FILE` in `env` to point at a CSV stored outside the repo (honored by `server.mts`, `scripts/ui.mts`, and `scripts/import_cas.py`). For `npm run ui`, you can also set `PYTHON_BIN` to override the auto-detected `.venv` Python interpreter.
 
 ---
 
@@ -131,7 +131,7 @@ Optionally set `MF_HOLDINGS_FILE` in `env` to point at a CSV stored outside the 
 ---
 
 ## Privacy & Security Notes
-* **Hard boundary for CAS PDFs:** The MCP server (`server.mjs`) contains **no** HTTP server, **no** file-upload code, and **no** tool that accepts PDF files or passwords. The optional browser UI lives separately in `scripts/ui.mjs` (`127.0.0.1` only, with `Host`/`Origin`/CSRF checks and auto-shutdown after saving). Want zero browser and zero `/tmp` copy? Use `npm run import-cas` instead. Both paths use `scripts/import_cas.py` offline and strip PAN, email, mobile, and folio numbers before writing `holdings.csv`.
+* **Hard boundary for CAS PDFs:** The MCP server (`server.mts`) contains **no** HTTP server, **no** file-upload code, and **no** tool that accepts PDF files or passwords. The optional browser UI lives separately in `scripts/ui.mts` (`127.0.0.1` only, with `Host`/`Origin`/CSRF checks and auto-shutdown after saving). Want zero browser and zero `/tmp` copy? Use `npm run import-cas` instead. Both paths use `scripts/import_cas.py` offline and strip PAN, email, mobile, and folio numbers before writing `holdings.csv`.
 * **No personal data in git:** `.gitignore` excludes `holdings.csv`, `*.bak`, `*.pdf`, `data/`, and `.venv/` so your portfolio data and local environment are never committed.
 * **Restricted file permissions:** `holdings.csv`, `holdings.csv.bak`, and cache files under `data/` are written with `0o600` (`data/` dir `0o700`) and spreadsheet formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`) are neutralized in CSV output.
 * **Read-only public calls:** Outbound HTTP requests are strictly read-only GETs to `amfiindia.com` and `api.mfapi.in` — only public `scheme_code` values are ever sent.
