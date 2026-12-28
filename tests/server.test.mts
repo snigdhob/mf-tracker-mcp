@@ -332,7 +332,7 @@ test("MCP get_portfolio and get_nav_history compute P&L, breakdown, and CAGR off
         data: [
           { date: "26-12-2026", nav: "100.00" },
           { date: "25-12-2026", nav: "90.00" },
-          { date: "20-12-2025", nav: "50.00" },
+          { date: "26-12-2025", nav: "50.00" },
         ],
       },
     }),
@@ -390,7 +390,7 @@ test("MCP get_portfolio and get_nav_history compute P&L, breakdown, and CAGR off
     assert.equal(history.latest_nav, 100);
     assert.equal(history.trailing_returns["1y"].abs_return_pct, 100);
     assert.ok(history.trailing_returns["1y"].cagr_pct > 90);
-    assert.equal(history.points.length, 2);
+    assert.equal(history.points.length, 3);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

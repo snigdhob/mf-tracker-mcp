@@ -913,7 +913,7 @@ function computeTrailingReturns(series) {
     if (!match || !match.nav) return null;
     const absPct = ((latest.nav - match.nav) / match.nav) * 100;
     const years = daysBetween(match.date, latest.date) / 365.25;
-    const cagrPct = years >= 1 ? (Math.pow(latest.nav / match.nav, 1 / years) - 1) * 100 : null;
+    const cagrPct = years >= 0.99 ? (Math.pow(latest.nav / match.nav, 1 / years) - 1) * 100 : null;
     return {
       from_date: match.iso,
       from_nav: round(match.nav, 4),
