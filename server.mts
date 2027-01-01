@@ -864,6 +864,27 @@ async function toolSearchSchemes({ query, limit = 15, refresh = false }) {
   };
 }
 
+function mergeNewerAmfiNav(info, amfiMatch) {
+  if (!amfiMatch || amfiMatch.nav === null || !Number.isFinite(amfiMatch.nav)) {
+    return { info, usedAmfi: false };
+  }
+  const amfiDate = parseDate(amfiMatch.nav_date);
+  const mfapiDate = parseDate(info.nav_date);
+  if (!amfiDate || (mfapiDate && amfiDate.getTime() <= mfapiDate.getTime())) {
+    return { info, usedAmfi: false };
+  }
+  return {
+    info: {
+      ...info,
+      nav: amfiMatch.nav,
+      nav_date: toIsoDate(amfiDate) || amfiMatch.nav_date,
+      prev_nav: null,
+      prev_nav_date: null,
+    },
+    usedAmfi: true,
+  };
+}
+
 async function toolGetNav({ scheme_code, scheme, refresh = false }) {
   const input = String(scheme ?? scheme_code ?? "").trim();
   if (!input) throw new Error("Provide scheme_code, ISIN, or fund name.");
@@ -873,13 +894,16 @@ async function toolGetNav({ scheme_code, scheme, refresh = false }) {
   }
 
   const data = await getMfApiData(resolved.scheme_code, Boolean(refresh));
-  const info = getLatestAndPrevNav(data);
+  const amfi = await getAmfiIndex(Boolean(refresh)).catch(() => null);
+  const amfiMatch = amfi?.schemes.find((s) => s.scheme_code === resolved.scheme_code) || null;
+  const { info, usedAmfi } = mergeNewerAmfiNav(getLatestAndPrevNav(data), amfiMatch);
   const change = info.nav !== null && info.prev_nav !== null ? info.nav - info.prev_nav : null;
   const changePct = change !== null && info.prev_nav ? (change / info.prev_nav) * 100 : null;
 
   return {
     scheme_code: resolved.scheme_code,
     ...info,
+    source: usedAmfi ? "amfi_newer" : "mfapi",
     day_change: round(change, 4),
     day_change_pct: round(changePct, 2),
   };
@@ -954,9 +978,12 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
     };
   }
 
-  // Only hit AMFI index if at least one row needs ISIN / name resolution
-  const needsAmfi = holdings.some((h) => !h.scheme_code);
-  const amfiForResolve = needsAmfi ? await getAmfiIndex(false) : null;
+  // Load AMFI index once (for unresolved rows + preferring fresher AMFI NAVs when mfapi.in lags)
+  const amfiIndex = await getAmfiIndex(Boolean(refresh)).catch(() => null);
+  const amfiByCode = new Map();
+  if (amfiIndex) {
+    for (const s of amfiIndex.schemes) amfiByCode.set(s.scheme_code, s);
+  }
 
   const warnings = [];
   const resolvedRows = [];
@@ -966,7 +993,7 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
       resolvedRows.push({ h, scheme_code: h.scheme_code, resolveError: null });
       continue;
     }
-    const r = await resolveSchemeIdentifier(h.scheme, amfiForResolve);
+    const r = await resolveSchemeIdentifier(h.scheme, amfiIndex);
     if (r.status === "resolved") {
       resolvedRows.push({ h, scheme_code: r.scheme_code, resolveError: null });
     } else {
@@ -978,36 +1005,32 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
     if (!scheme_code) {
       return { h, info: null, trailing: null, source: null, error: resolveError?.error || "Unresolved scheme", resolveError };
     }
+    const amfiMatch = amfiByCode.get(scheme_code) || null;
     try {
       const data = await getMfApiData(scheme_code, Boolean(refresh));
       const trailing = computeTrailingReturns(parseNavSeries(data));
-      return { h, scheme_code, info: getLatestAndPrevNav(data), trailing, source: "mfapi", error: null };
+      const { info, usedAmfi } = mergeNewerAmfiNav(getLatestAndPrevNav(data), amfiMatch);
+      return { h, scheme_code, info, trailing, source: usedAmfi ? "amfi_newer" : "mfapi", error: null };
     } catch (err) {
-      try {
-        const amfi = amfiForResolve || (await getAmfiIndex(false));
-        const match = amfi.schemes.find((s) => s.scheme_code === scheme_code);
-        if (match && match.nav !== null) {
-          return {
-            h,
-            scheme_code,
-            info: {
-              scheme_name: match.scheme_name,
-              fund_house: match.amc,
-              scheme_category: match.category,
-              isin_growth: match.isin_growth,
-              nav: match.nav,
-              nav_date: toIsoDate(parseDate(match.nav_date)) || match.nav_date,
-              prev_nav: null,
-              prev_nav_date: null,
-            },
-            trailing: null,
-            source: "amfi_fallback",
-            error: null,
-            fallbackReason: err.message,
-          };
-        }
-      } catch {
-        // ignore fallback failure
+      if (amfiMatch && amfiMatch.nav !== null) {
+        return {
+          h,
+          scheme_code,
+          info: {
+            scheme_name: amfiMatch.scheme_name,
+            fund_house: amfiMatch.amc,
+            scheme_category: amfiMatch.category,
+            isin_growth: amfiMatch.isin_growth,
+            nav: amfiMatch.nav,
+            nav_date: toIsoDate(parseDate(amfiMatch.nav_date)) || amfiMatch.nav_date,
+            prev_nav: null,
+            prev_nav_date: null,
+          },
+          trailing: null,
+          source: "amfi_fallback",
+          error: null,
+          fallbackReason: err.message,
+        };
       }
       return { h, scheme_code, info: null, trailing: null, source: null, error: err.message };
     }
@@ -1025,6 +1048,7 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
   let totalCurrent = 0;
   let totalPrev = 0;
   let hasMissing = false;
+  let amfiNewerCount = 0;
   const rows = [];
 
   for (const { h, scheme_code, info, trailing, source, error, fallbackReason, resolveError } of fetched) {
@@ -1050,6 +1074,8 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
       warnings.push(
         `${h.label || info.scheme_name} (${scheme_code}): used AMFI fallback (day change unavailable; mfapi error: ${fallbackReason}).`
       );
+    } else if (source === "amfi_newer") {
+      amfiNewerCount++;
     }
 
     const currentValue = h.units * info.nav;
@@ -1100,6 +1126,12 @@ async function toolGetPortfolio({ sort_by = "current_value", refresh = false } =
       cagr_5y: trailing?.["5y"]?.cagr_pct ?? null,
       weight_pct: null,
     });
+  }
+
+  if (amfiNewerCount > 0) {
+    warnings.push(
+      `Used fresher AMFI NAV for ${amfiNewerCount} holding(s) because mfapi.in was lagging (1D change unavailable for those rows).`
+    );
   }
 
   for (const r of rows) {

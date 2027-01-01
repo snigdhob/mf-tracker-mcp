@@ -403,3 +403,81 @@ test("server.mts remains strictly free of HTTP server, upload, and subprocess co
   }
   assert.equal(typeof writeHoldings, "function");
 });
+
+test("MCP get_portfolio and get_nav prefer fresher AMFI NAV when mfapi.in lags", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mf-tracker-amfi-newer-"));
+  const csvFile = path.join(tmpDir, "holdings.csv");
+  const dataDir = path.join(tmpDir, "data");
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const now = Date.now();
+  fs.writeFileSync(
+    csvFile,
+    "scheme,units,invested,label\n118955,41.489,100094.99,HDFC Flexi Cap Direct Growth\n",
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(dataDir, "amfi_cache.json"),
+    JSON.stringify({
+      version: 2,
+      fetched_at: now,
+      schemes: [
+        {
+          scheme_code: "118955",
+          scheme_name: "HDFC Flexi Cap Fund - Direct Plan - Growth Option",
+          isin_growth: "INF179K01UT0",
+          isin_reinvest: null,
+          nav: 2430.255,
+          nav_date: "31-Dec-2026",
+          amc: "HDFC Mutual Fund",
+          category: "Open Ended Schemes(Equity Scheme - Flexi Cap Fund)",
+        },
+      ],
+    }),
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(dataDir, "mfapi_118955.json"),
+    JSON.stringify({
+      fetched_at: now,
+      data: {
+        meta: {
+          scheme_name: "HDFC Flexi Cap Fund - Direct Plan - Growth Option",
+          fund_house: "HDFC Mutual Fund",
+          scheme_category: "Equity Scheme - Flexi Cap Fund",
+        },
+        data: [
+          { date: "24-12-2026", nav: "2425.275" },
+          { date: "23-12-2026", nav: "2446.149" },
+        ],
+      },
+    }),
+    "utf8"
+  );
+
+  try {
+    const { code, messages } = await runMcpSession(
+      [
+        { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_portfolio", arguments: {} } },
+        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_nav", arguments: { scheme: "118955" } } },
+      ],
+      { MF_HOLDINGS_FILE: csvFile, MF_DATA_DIR: dataDir }
+    );
+    assert.equal(code, 0);
+
+    const portfolio = JSON.parse(messages[0].result.content[0].text);
+    assert.equal(portfolio.latest_nav_date, "2026-12-31");
+    assert.equal(portfolio.holdings[0].nav, 2430.255);
+    assert.equal(portfolio.holdings[0].current_value, 100828.85);
+    assert.equal(portfolio.holdings[0].day_change, null);
+    assert.ok(portfolio.warnings.some((w) => /fresher AMFI NAV/i.test(w)));
+
+    const nav = JSON.parse(messages[1].result.content[0].text);
+    assert.equal(nav.source, "amfi_newer");
+    assert.equal(nav.nav_date, "2026-12-31");
+    assert.equal(nav.nav, 2430.255);
+    assert.equal(nav.day_change, null);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
